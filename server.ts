@@ -3,7 +3,8 @@
 // Aggregates three worlds into one snapshot the nav panel renders:
 //   1. machine metrics, sampled by our own host entry on every enrolled host;
 //   2. bb threads, enriched with project/task (builtin `tasks` plugin RPC),
-//      the thread-status-card metadata and the last chat message;
+//      the thread-status-card metadata and status colour, and the last chat
+//      message;
 //   3. the slonk flow, read from Plane REST (read-only, see SPEC.md).
 // The producer only runs while a client watches the `snapshot` read
 // (experimental_whileWatched); every tick invalidates the tag only when the
@@ -17,10 +18,12 @@ import {
   GITHUB_ACTIONS_TAG,
   hostStatsContract,
   SNAPSHOT_TAG,
+  threadIndicatorSchema,
   type GitHubActionsSnapshot,
   type HostStats,
   type Snapshot,
   type SlonkFlow,
+  type ThreadIndicator,
   type ThreadState,
 } from "./contract";
 import {
@@ -128,6 +131,18 @@ const taskCardMetaSchema = z.object({
       }),
     )
     .max(2000),
+});
+
+// A malformed entry is dropped on its own; that card just has no status bar.
+const indicatorsSchema = z.object({
+  indicators: z
+    .array(
+      z
+        .object({ threadId: z.string().max(64), ...threadIndicatorSchema.shape })
+        .nullable()
+        .catch(null),
+    )
+    .max(THREAD_PAGE_LIMIT * THREAD_PAGE_CAP),
 });
 
 export default async function plugin(bb: BbPluginApi) {
@@ -439,6 +454,50 @@ export default async function plugin(bb: BbPluginApi) {
     return rows;
   }
 
+  /** Status colours from thread-status-card, which owns the rule. */
+  async function readIndicators(
+    threads: Awaited<ReturnType<typeof listOpenThreads>>,
+    signal: AbortSignal,
+  ) {
+    const indicators = new Map<string, ThreadIndicator>();
+    try {
+      const result = await bb.sdk.plugins.callRpc({
+        pluginId: "thread-status-card",
+        method: "indicators",
+        input: {
+          threads: threads.map((thread) => ({
+            id: thread.id,
+            parentThreadId: thread.parentThreadId,
+            status: thread.status,
+            runtimeStatus: thread.runtime.displayStatus,
+            queuedWork: thread.queuedWork,
+            hasPendingInteraction: thread.hasPendingInteraction,
+            activity: {
+              workflows: thread.activity.activeWorkflowCount,
+              backgroundAgents: thread.activity.activeBackgroundAgentCount,
+              backgroundCommands: thread.activity.activeBackgroundCommandCount,
+            },
+            latestAttentionAt: thread.latestAttentionAt,
+          })),
+        },
+        outputSchema: indicatorsSchema,
+        signal,
+      });
+      for (const entry of result.indicators) {
+        if (entry === null) continue;
+        const { threadId, ...indicator } = entry;
+        indicators.set(threadId, indicator);
+      }
+    } catch (error) {
+      signal.throwIfAborted();
+      warnOnce(
+        "indicators",
+        `dashboard: thread-status-card indicators unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    return indicators;
+  }
+
   async function refresh(now: number, signal: AbortSignal) {
     const cfg = await settings.get();
     if (signal.aborted) return;
@@ -482,7 +541,10 @@ export default async function plugin(bb: BbPluginApi) {
     const hostsById = new Map(hosts.map(({ id, name }) => [id, { id, name }]));
 
     const threadList = await listOpenThreads(signal);
-    const stageCards = await readStageCards(threadList.map((thread) => thread.id), signal);
+    const [indicators, stageCards] = await Promise.all([
+      readIndicators(threadList, signal),
+      readStageCards(threadList.map((thread) => thread.id), signal),
+    ]);
 
     const cards: ThreadInput[] = await mapLimit(
       threadList,
@@ -549,6 +611,7 @@ export default async function plugin(bb: BbPluginApi) {
           stands: stageCard.stands,
           lastMessage,
           slonk: await readSlonk(slonkRef, plane, slonkInFlight, now, signal),
+          indicator: indicators.get(thread.id) ?? null,
         };
       },
     );

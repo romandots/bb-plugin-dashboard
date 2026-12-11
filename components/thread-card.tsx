@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type CSSProperties } from "react";
 import {
   experimental_Icon as Icon,
   experimental_useThreadActions,
@@ -93,19 +93,33 @@ export const ThreadCard = memo(function ThreadCard({
     ? `${isLocal ? "Local" : "Remote"} machine — ${thread.host.name}`
     : null;
   const hasModelChip = Boolean(thread.model) || hostLabel !== null;
+  const { indicator } = thread;
+  const statusText = indicator === null
+    ? null
+    : [indicator.label, indicator.detail].filter(Boolean).join(" — ");
 
   return (
     <article
       className={`relative flex min-w-0 flex-col items-start rounded-lg text-left ${
         thread.needsAttention
-          ? `border-[3px] p-[calc(var(--spacing)*3-2px)]
+          ? `border-[3px] [--dashboard-border-width:3px] p-[calc(var(--spacing)*3-2px)]
              [border-color:light-dark(color-mix(in_oklab,var(--border),var(--foreground)_40%),color-mix(in_oklab,var(--border),var(--foreground)_72%))]
              [background-color:light-dark(color-mix(in_oklab,var(--background),white_40%),color-mix(in_oklab,var(--background),white_14%))]`
           : idle
-            ? "border-0 border-border bg-transparent p-[calc(var(--spacing)*3+1px)]"
-            : "border border-border bg-transparent p-3"
-      } ${idle ? "[--dashboard-text-opacity:70%]" : "[--dashboard-text-opacity:100%]"}`}
+            ? "border-0 border-border bg-transparent p-[calc(var(--spacing)*3+1px)] [--dashboard-border-width:0px]"
+            : "border border-border bg-transparent p-3 [--dashboard-border-width:1px]"
+      } ${idle ? "[--dashboard-text-opacity:70%]" : "[--dashboard-text-opacity:100%]"} ${
+        // The 3 px status strip covers the top border, shifted out by its width.
+        indicator === null
+          ? ""
+          : "before:absolute before:inset-x-[calc(-1*var(--dashboard-border-width))] before:top-[calc(-1*var(--dashboard-border-width))] before:h-[3px] before:rounded-t-lg before:[background-color:var(--dashboard-status-color)]"
+      }`}
+      style={indicator === null
+        ? undefined
+        : { "--dashboard-status-color": `light-dark(${indicator.color.light}, ${indicator.color.dark})` } as CSSProperties}
+      title={statusText ?? undefined}
     >
+      {statusText === null ? null : <span className="sr-only">{`Status: ${statusText}`}</span>}
       <span
         className="absolute -left-2 -top-2 flex size-5 items-center justify-center rounded-full bg-background"
         role="img"

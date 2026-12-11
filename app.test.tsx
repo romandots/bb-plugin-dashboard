@@ -196,6 +196,30 @@ describe("panel", () => {
     expect(working.classList.contains("border-border")).toBe(true);
   });
 
+  it("draws the status strip only for cards with an indicator", async () => {
+    const snapshot = fixtureSnapshot();
+    const color = { light: "oklch(0.74 0.11 95)", dark: "oklch(0.80 0.10 95)" };
+    renderDashboard({ rpc: { snapshot: async () => ({
+      ...snapshot,
+      threads: snapshot.threads.map((thread) => thread.threadId === "thr_1"
+        ? { ...thread, indicator: { kind: "waiting" as const, label: "Waiting", detail: "1 thread", color } }
+        : thread),
+    }) } });
+    const card = (title: string) =>
+      screen.getByRole("button", { name: `Open thread ${title}` }).closest("article")!;
+    await screen.findByRole("button", { name: "Open thread Fix the flaky test" });
+    const striped = card("Fix the flaky test");
+    expect(striped.style.getPropertyValue("--dashboard-status-color")).toBe(
+      `light-dark(${color.light}, ${color.dark})`,
+    );
+    expect(striped.title).toBe("Waiting — 1 thread");
+    expect(within(striped).getByText("Status: Waiting — 1 thread").classList.contains("sr-only")).toBe(true);
+    const plain = card("Waiting thread");
+    expect(plain.style.getPropertyValue("--dashboard-status-color")).toBe("");
+    expect(within(plain).queryByText(/^Status:/)).toBeNull();
+    expect(plain.title).toBe("");
+  });
+
   it.each([
     { source: "current Slonk column", stage: "testing", index: 2, expected: "Development" },
     { source: "Slonk without a native stage", stage: null, index: 2, expected: "Development" },

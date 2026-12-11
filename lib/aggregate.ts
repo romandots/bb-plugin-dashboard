@@ -33,6 +33,7 @@ export interface ThreadInput {
   stands: { name: string; done: boolean }[];
   lastMessage: ThreadCard["lastMessage"];
   slonk: ThreadCard["slonk"];
+  indicator: ThreadCard["indicator"];
 }
 
 const BUSY_BULLETS = 3;

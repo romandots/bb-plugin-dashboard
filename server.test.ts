@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
-import { expect, it, vi } from "vitest";
-import { GITHUB_ACTIONS_TAG } from "./contract";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GITHUB_ACTIONS_TAG, SNAPSHOT_TAG, threadIndicatorSchema } from "./contract";
 import { readActiveGithubRuns } from "./lib/github-actions";
 import plugin from "./server";
 
@@ -80,4 +80,165 @@ it("updates the active runs while watched and discards them after the last watch
     await harness.lifecycle.dispose();
     vi.restoreAllMocks();
   }
+});
+
+describe("thread status indicators", () => {
+  const row = (id: string, overrides: object = {}) => ({
+    id,
+    projectId: "project_1",
+    parentThreadId: null,
+    parentNotifications: "auto",
+    title: id,
+    titleFallback: null,
+    createdAt: 1,
+    status: "idle",
+    runtime: { displayStatus: "idle" },
+    queuedWork: "none",
+    hasPendingInteraction: false,
+    activity: {
+      activeBackgroundAgentCount: 1,
+      activeBackgroundCommandCount: 2,
+      activePlanModeCount: 0,
+      activeWorkflowCount: 3,
+    },
+    lastReadAt: 10,
+    latestAttentionAt: 10,
+    archivedAt: null,
+    pinnedAt: null,
+    sectionId: null,
+    environmentName: null,
+    environmentBranchName: null,
+    environmentIsWorktree: null,
+    environmentPath: null,
+    environmentHostId: null,
+    ...overrides,
+  });
+  const indicator = (kind: string, color = "oklch(0.60 0.10 250)") => ({
+    kind,
+    label: "Done",
+    detail: "Awaiting acceptance",
+    color: { light: color, dark: color },
+  });
+
+  async function watch(statusCard: (input: unknown) => unknown) {
+    const statusCardInputs: unknown[] = [];
+    const { bb, harness } = createFakePluginHost({
+      sdk: {
+        projects: { list: async () => [] },
+        hosts: { list: async () => [] },
+        threads: {
+          list: async () => [row("thr_1"), row("thr_2", { parentThreadId: "thr_1", runtime: { displayStatus: "waiting-for-host" } }), row("thr_3")],
+          experimental_listPluginMetadata: async () => ({ threads: [] }),
+          defaultExecutionOptions: async () => null,
+          timeline: async () => ({ rows: [] }),
+        },
+        plugins: {
+          callRpc: async ({ pluginId, input, outputSchema }: {
+            pluginId: string;
+            input: unknown;
+            outputSchema: { parse(value: unknown): unknown };
+          }) => {
+            if (pluginId !== "thread-status-card") throw new Error(`no plugin ${pluginId}`);
+            statusCardInputs.push(input);
+            return outputSchema.parse(statusCard(input));
+          },
+        },
+      } as never,
+    });
+    let nextPoll = () => {};
+    vi.mocked(sleep).mockImplementation((_ms, value, options) => new Promise((resolve) => {
+      nextPoll = () => resolve(value);
+      options?.signal?.addEventListener("abort", nextPoll, { once: true });
+    }));
+    await plugin(bb);
+    const stop = harness.behavior.experimental_watchRpc("snapshot", { input: {} });
+    const snapshot = async () =>
+      (await harness.behavior.callRpc("snapshot", {})) as { threads: { threadId: string; indicator: unknown }[] };
+    const indicatorOf = async (threadId: string) =>
+      (await snapshot()).threads.find((thread) => thread.threadId === threadId)?.indicator;
+    await vi.waitFor(async () => expect((await snapshot()).threads).toHaveLength(3));
+    const tick = async () => {
+      const calls = statusCardInputs.length;
+      nextPoll();
+      await vi.waitFor(() => expect(statusCardInputs.length).toBeGreaterThan(calls));
+      await vi.waitFor(() => expect(vi.mocked(sleep).mock.calls.length).toBeGreaterThan(calls));
+    };
+    return { harness, stop, snapshot, indicatorOf, tick, statusCardInputs };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("puts valid indicators on the cards and drops a bad colour or kind", async () => {
+    const { harness, indicatorOf, statusCardInputs } = await watch(() => ({
+      indicators: [
+        { threadId: "thr_1", ...indicator("done") },
+        { threadId: "thr_2", ...indicator("waiting", "red;background:url(https://x)") },
+        { threadId: "thr_3", ...indicator("purple") },
+      ],
+    }));
+    try {
+      expect(await indicatorOf("thr_1")).toEqual(indicator("done"));
+      expect(await indicatorOf("thr_2")).toBeNull();
+      expect(await indicatorOf("thr_3")).toBeNull();
+      expect(statusCardInputs[0]).toMatchObject({
+        threads: [
+          {
+            id: "thr_1",
+            parentThreadId: null,
+            status: "idle",
+            runtimeStatus: "idle",
+            queuedWork: "none",
+            hasPendingInteraction: false,
+            activity: { workflows: 3, backgroundAgents: 1, backgroundCommands: 2 },
+            latestAttentionAt: 10,
+          },
+          { id: "thr_2", parentThreadId: "thr_1", runtimeStatus: "waiting-for-host" },
+          { id: "thr_3" },
+        ],
+      });
+    } finally {
+      await harness.lifecycle.dispose();
+    }
+  });
+
+  it("rejects an overlong colour even in oklch form", () => {
+    expect(threadIndicatorSchema.safeParse(indicator("done", `oklch(${"0 ".repeat(30)})`)).success).toBe(false);
+    expect(threadIndicatorSchema.safeParse(indicator("done")).success).toBe(true);
+  });
+
+  it("shows no strip and warns once without thread-status-card", async () => {
+    const { harness, indicatorOf, tick } = await watch(() => {
+      throw new Error('plugin "thread-status-card" has no rpc method "indicators"');
+    });
+    try {
+      await tick();
+      expect(await indicatorOf("thr_1")).toBeNull();
+      const warnings = harness.inspection.logEntries.filter((entry) => entry.message.includes("indicators"));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]!.level).toBe("warn");
+    } finally {
+      await harness.lifecycle.dispose();
+    }
+  });
+
+  it("invalidates the snapshot only when an indicator changes", async () => {
+    let kind = "done";
+    const { harness, indicatorOf, tick } = await watch(() => ({
+      indicators: [{ threadId: "thr_1", ...indicator(kind) }],
+    }));
+    try {
+      const invalidations = () => harness.inspection.experimental_rpcInvalidations.filter(([tag]) => tag === SNAPSHOT_TAG).length;
+      const before = invalidations();
+      await tick();
+      expect(invalidations()).toBe(before);
+      kind = "accepted";
+      await tick();
+      await vi.waitFor(async () => expect(await indicatorOf("thr_1")).toMatchObject({ kind: "accepted" }));
+      expect(invalidations()).toBe(before + 1);
+    } finally {
+      await harness.lifecycle.dispose();
+    }
+  });
 });

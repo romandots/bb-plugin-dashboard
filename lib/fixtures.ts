@@ -33,6 +33,7 @@ export function threadInput(overrides: Partial<ThreadInput> = {}): ThreadInput {
     stands: [],
     lastMessage: null,
     slonk: null,
+    indicator: null,
     ...overrides,
   };
 }
