@@ -97,29 +97,23 @@ export const ThreadCard = memo(function ThreadCard({
   const statusText = indicator === null
     ? null
     : [indicator.label, indicator.detail].filter(Boolean).join(" — ");
-  // A 3 px status strip over the top border; offset by the border width so
-  // it covers the border instead of sitting under it.
-  const strip = indicator === null
-    ? ""
-    : `before:absolute before:h-[3px] before:rounded-t-lg before:[background-color:var(--dashboard-status-color)] ${
-        thread.needsAttention
-          ? "before:-inset-x-[3px] before:-top-[3px]"
-          : idle
-            ? "before:inset-x-0 before:top-0"
-            : "before:-inset-x-px before:-top-px"
-      }`;
 
   return (
     <article
       className={`relative flex min-w-0 flex-col items-start rounded-lg text-left ${
         thread.needsAttention
-          ? `border-[3px] p-[calc(var(--spacing)*3-2px)]
+          ? `border-[3px] [--dashboard-border-width:3px] p-[calc(var(--spacing)*3-2px)]
              [border-color:light-dark(color-mix(in_oklab,var(--border),var(--foreground)_40%),color-mix(in_oklab,var(--border),var(--foreground)_72%))]
              [background-color:light-dark(color-mix(in_oklab,var(--background),white_40%),color-mix(in_oklab,var(--background),white_14%))]`
           : idle
-            ? "border-0 border-border bg-transparent p-[calc(var(--spacing)*3+1px)]"
-            : "border border-border bg-transparent p-3"
-      } ${idle ? "[--dashboard-text-opacity:70%]" : "[--dashboard-text-opacity:100%]"} ${strip}`}
+            ? "border-0 border-border bg-transparent p-[calc(var(--spacing)*3+1px)] [--dashboard-border-width:0px]"
+            : "border border-border bg-transparent p-3 [--dashboard-border-width:1px]"
+      } ${idle ? "[--dashboard-text-opacity:70%]" : "[--dashboard-text-opacity:100%]"} ${
+        // The 3 px status strip covers the top border, shifted out by its width.
+        indicator === null
+          ? ""
+          : "before:absolute before:inset-x-[calc(-1*var(--dashboard-border-width))] before:top-[calc(-1*var(--dashboard-border-width))] before:h-[3px] before:rounded-t-lg before:[background-color:var(--dashboard-status-color)]"
+      }`}
       style={indicator === null
         ? undefined
         : { "--dashboard-status-color": `light-dark(${indicator.color.light}, ${indicator.color.dark})` } as CSSProperties}

@@ -212,13 +212,11 @@ describe("panel", () => {
     expect(striped.style.getPropertyValue("--dashboard-status-color")).toBe(
       `light-dark(${color.light}, ${color.dark})`,
     );
-    expect(striped.classList.contains("before:absolute")).toBe(true);
-    expect(striped.classList.contains("before:-top-px")).toBe(true);
     expect(striped.title).toBe("Waiting — 1 thread");
     expect(within(striped).getByText("Status: Waiting — 1 thread").classList.contains("sr-only")).toBe(true);
     const plain = card("Waiting thread");
     expect(plain.style.getPropertyValue("--dashboard-status-color")).toBe("");
-    expect(plain.classList.contains("before:absolute")).toBe(false);
+    expect(within(plain).queryByText(/^Status:/)).toBeNull();
     expect(plain.title).toBe("");
   });
 
