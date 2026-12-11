@@ -91,6 +91,30 @@ export const slonkFlowSchema = z
 
 export type SlonkFlow = z.infer<typeof slonkFlowSchema>;
 
+export const INDICATOR_KINDS = [
+  "error",
+  "needs-user",
+  "working",
+  "waiting",
+  "queued",
+  "done",
+  "accepted",
+] as const;
+
+// The colour lands in a CSS variable, so only plain oklch() gets through.
+const indicatorColorSchema = z.string().regex(/^oklch\([\d. ]+\)$/);
+
+/** Thread status colour resolved by the thread-status-card plugin. */
+export const threadIndicatorSchema = z
+  .object({
+    kind: z.enum(INDICATOR_KINDS),
+    label: z.string().max(40),
+    detail: z.string().max(80),
+    color: z.object({ light: indicatorColorSchema, dark: indicatorColorSchema }).strict(),
+  })
+  .strict();
+export type ThreadIndicator = z.infer<typeof threadIndicatorSchema>;
+
 const threadActionTargetSchema = z.object({
   projectId: z.string(),
   parentThreadId: z.string().nullable(),
@@ -129,6 +153,8 @@ export const threadCardSchema = z
       .strict()
       .nullable(),
     slonk: slonkFlowSchema.nullable(),
+    /** null without thread-status-card or when its answer did not validate. */
+    indicator: threadIndicatorSchema.nullable(),
   })
   .strict();
 export type ThreadCard = z.infer<typeof threadCardSchema>;
