@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type CSSProperties } from "react";
 import {
   experimental_Icon as Icon,
   experimental_useThreadActions,
@@ -93,6 +93,21 @@ export const ThreadCard = memo(function ThreadCard({
     ? `${isLocal ? "Local" : "Remote"} machine — ${thread.host.name}`
     : null;
   const hasModelChip = Boolean(thread.model) || hostLabel !== null;
+  const { indicator } = thread;
+  const statusText = indicator === null
+    ? null
+    : [indicator.label, indicator.detail].filter(Boolean).join(" — ");
+  // A 3 px status strip over the top border; offset by the border width so
+  // it covers the border instead of sitting under it.
+  const strip = indicator === null
+    ? ""
+    : `before:absolute before:h-[3px] before:rounded-t-lg before:[background-color:var(--dashboard-status-color)] ${
+        thread.needsAttention
+          ? "before:-inset-x-[3px] before:-top-[3px]"
+          : idle
+            ? "before:inset-x-0 before:top-0"
+            : "before:-inset-x-px before:-top-px"
+      }`;
 
   return (
     <article
@@ -104,8 +119,13 @@ export const ThreadCard = memo(function ThreadCard({
           : idle
             ? "border-0 border-border bg-transparent p-[calc(var(--spacing)*3+1px)]"
             : "border border-border bg-transparent p-3"
-      } ${idle ? "[--dashboard-text-opacity:70%]" : "[--dashboard-text-opacity:100%]"}`}
+      } ${idle ? "[--dashboard-text-opacity:70%]" : "[--dashboard-text-opacity:100%]"} ${strip}`}
+      style={indicator === null
+        ? undefined
+        : { "--dashboard-status-color": `light-dark(${indicator.color.light}, ${indicator.color.dark})` } as CSSProperties}
+      title={statusText ?? undefined}
     >
+      {statusText === null ? null : <span className="sr-only">{`Status: ${statusText}`}</span>}
       <span
         className="absolute -left-2 -top-2 flex size-5 items-center justify-center rounded-full bg-background"
         role="img"
