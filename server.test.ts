@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GITHUB_ACTIONS_TAG, SNAPSHOT_TAG } from "./contract";
+import { GITHUB_ACTIONS_TAG, SNAPSHOT_TAG, threadIndicatorSchema } from "./contract";
 import { readActiveGithubRuns } from "./lib/github-actions";
 import plugin from "./server";
 
@@ -201,6 +201,11 @@ describe("thread status indicators", () => {
     } finally {
       await harness.lifecycle.dispose();
     }
+  });
+
+  it("rejects an overlong colour even in oklch form", () => {
+    expect(threadIndicatorSchema.safeParse(indicator("done", `oklch(${"0 ".repeat(30)})`)).success).toBe(false);
+    expect(threadIndicatorSchema.safeParse(indicator("done")).success).toBe(true);
   });
 
   it("shows no strip and warns once without thread-status-card", async () => {

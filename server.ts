@@ -541,8 +541,10 @@ export default async function plugin(bb: BbPluginApi) {
     const hostsById = new Map(hosts.map(({ id, name }) => [id, { id, name }]));
 
     const threadList = await listOpenThreads(signal);
-    const indicators = await readIndicators(threadList, signal);
-    const stageCards = await readStageCards(threadList.map((thread) => thread.id), signal);
+    const [indicators, stageCards] = await Promise.all([
+      readIndicators(threadList, signal),
+      readStageCards(threadList.map((thread) => thread.id), signal),
+    ]);
 
     const cards: ThreadInput[] = await mapLimit(
       threadList,

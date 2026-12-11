@@ -91,6 +91,7 @@ export const slonkFlowSchema = z
 
 export type SlonkFlow = z.infer<typeof slonkFlowSchema>;
 
+// Keep in sync with thread-status-card lib/indicator.ts.
 export const INDICATOR_KINDS = [
   "error",
   "needs-user",
@@ -102,7 +103,7 @@ export const INDICATOR_KINDS = [
 ] as const;
 
 // The colour lands in a CSS variable, so only plain oklch() gets through.
-const indicatorColorSchema = z.string().regex(/^oklch\([\d. ]+\)$/);
+const indicatorColorSchema = z.string().max(48).regex(/^oklch\([\d. ]+\)$/);
 
 /** Thread status colour resolved by the thread-status-card plugin. */
 export const threadIndicatorSchema = z
