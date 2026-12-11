@@ -22,6 +22,10 @@ open threads.
   highlighted cards is fully opaque.
   The top-left corner shows one of four labeled status icons, **Running**,
   **Waiting for you**, **Finished**, or **Error**.
+  With the Thread Status Card plugin 0.2.0 or later, a 3 px strip along the
+  top edge shows the thread's status colour, the same as the bar under the
+  thread header. Hover over the card to see the status. Without that plugin
+  the cards have no strip.
 - Each card shows the project, task breadcrumbs from BB Tasks, environment,
   branch or worktree, task phase, deploy stands, and the latest chat message
   with its author. Select the title to open the thread.
